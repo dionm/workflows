@@ -88,6 +88,15 @@ on:
         required: false
         type: string
         default: ''
+      gitops_path:
+        description: |
+          Subdirectory within gitops_repo to scope the image-tag update.
+          Only YAML files under this path are modified, preventing other
+          environments (e.g. staging) from being touched by a production deploy.
+          Defaults to '.' (entire repo) for backward compatibility.
+        required: false
+        type: string
+        default: '.'
 
 permissions:
   id-token: write
@@ -324,7 +333,8 @@ jobs:
 
           # Update image tag in GitOps claims. Claims store short format (image:tag,
           # no registry prefix) — the Crossplane composition prepends the registry host.
-          grep -rl "${{ inputs.image_name }}" . --include="*.yaml" --include="*.yml" | head -20 | \
+          # Scoped to gitops_path to avoid touching other environments (e.g. staging).
+          grep -rl "${{ inputs.image_name }}" "${{ inputs.gitops_path }}" --include="*.yaml" --include="*.yml" | head -20 | \
             xargs sed -i "s|\(${{ inputs.image_name }}\):[^[:space:]\"']*|\1:${TAG}|g"
 
           git add -A
@@ -489,7 +499,8 @@ jobs:
 
           # Update image tag in GitOps claims. Claims store short format (image:tag,
           # no registry prefix) — the Crossplane composition prepends the registry host.
-          grep -rl "${{ inputs.image_name }}" . --include="*.yaml" --include="*.yml" | head -20 | \
+          # Scoped to gitops_path to avoid touching other environments (e.g. staging).
+          grep -rl "${{ inputs.image_name }}" "${{ inputs.gitops_path }}" --include="*.yaml" --include="*.yml" | head -20 | \
             xargs sed -i "s|\(${{ inputs.image_name }}\):[^[:space:]\"']*|\1:${TAG}|g"
 
           git add -A
