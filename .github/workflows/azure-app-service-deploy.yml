@@ -314,6 +314,7 @@ jobs:
           IMAGE="${{ inputs.image_name }}:${TAG}"
           FULL_IMAGE="${{ env.REGISTRY }}/${IMAGE}"
 
+          gh auth setup-git
           gh repo clone "${{ inputs.gitops_repo }}" gitops-repo -- --depth=1
           cd gitops-repo
 
@@ -478,6 +479,7 @@ jobs:
           IMAGE="${{ inputs.image_name }}:${TAG}"
           FULL_IMAGE="${{ env.REGISTRY }}/${IMAGE}"
 
+          gh auth setup-git
           gh repo clone "${{ inputs.gitops_repo }}" gitops-repo -- --depth=1
           cd gitops-repo
 
