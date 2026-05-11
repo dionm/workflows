@@ -308,7 +308,12 @@ jobs:
   # ---------------------------------------------------------------------------
   promote-production:
     needs: build
-    if: github.ref == 'refs/heads/main' || inputs.environment == 'production'
+    # Note: github.ref is the only reliable signal at job level. inputs.* is not
+    # supported in job-level if: conditions for reusable workflows - using it
+    # silently makes the whole expression evaluate false and skips the job.
+    # Manual production promotion via workflow_dispatch should set the ref to
+    # main when triggering, e.g. gh workflow run ... --ref main.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production
     name: Promote to Production
