@@ -5,9 +5,15 @@ name: Azure App Service Deploy (Reusable)
 # static HTML sites (no npm step needed).
 #
 # Tag strategy:
-#   develop push -> staging + staging-<sha7>  -> ACR webhook restarts staging App Service
-#   main push    -> production-<sha7> (retag) -> PR to gitops_repo; ArgoCD reconciles
-#   v* tag       -> v<semver> + v<maj>.<min>  -> PR to gitops_repo; ArgoCD reconciles
+#   develop push -> staging + staging-<sha7>      -> ACR webhook restarts staging App Service
+#   main push    -> production-<sha7> (full build) -> PR to gitops_repo; ArgoCD reconciles
+#   v* tag       -> v<semver> + v<maj>.<min>      -> PR to gitops_repo; ArgoCD reconciles
+#
+# Note: main does a full docker build (not retag of staging-<sha>) because squash
+# merges to main produce SHAs that never existed on develop. The earlier retag
+# model only worked with merge-commit workflows where the develop SHA was
+# preserved on main. v* tag promotion still uses retag because tags are placed
+# on existing main commits whose production-<sha> already exists.
 #
 # GitOps promotion:
 #   Production and release deploys open a PR in the caller-supplied gitops_repo.
@@ -149,7 +155,7 @@ jobs:
   # ---------------------------------------------------------------------------
   # build
   # develop push: builds image, pushes :staging + :staging-<sha7>
-  # main push:    retags :staging-<sha7> as :production-<sha7> via az acr import
+  # main push:    builds image, pushes :production-<sha7>
   # v* tag:       retags :production-<sha7> as :v<semver> + :v<maj>.<min>
   # PR:           builds image, pushes :pr-<number>
   # ---------------------------------------------------------------------------
@@ -165,11 +171,12 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      # Node build only needed on develop/PR (first build). main and v* retag only.
+      # Node build needed on develop / main / PR. v* tag retag only.
       - uses: actions/setup-node@v6
         if: >
           inputs.run_build &&
           (github.ref == 'refs/heads/develop' ||
+           github.ref == 'refs/heads/main' ||
            startsWith(github.ref, 'refs/pull/'))
         with:
           node-version: ${{ inputs.node_version }}
@@ -179,6 +186,7 @@ jobs:
         if: >
           inputs.run_build &&
           (github.ref == 'refs/heads/develop' ||
+           github.ref == 'refs/heads/main' ||
            startsWith(github.ref, 'refs/pull/'))
         run: npm ci --legacy-peer-deps || npm install --legacy-peer-deps
 
@@ -186,6 +194,7 @@ jobs:
         if: >
           inputs.run_build &&
           (github.ref == 'refs/heads/develop' ||
+           github.ref == 'refs/heads/main' ||
            startsWith(github.ref, 'refs/pull/'))
         run: |
           export NODE_OPTIONS="--max-old-space-size=4096"
@@ -196,6 +205,7 @@ jobs:
       - uses: docker/setup-buildx-action@v4
         if: >
           github.ref == 'refs/heads/develop' ||
+          github.ref == 'refs/heads/main' ||
           startsWith(github.ref, 'refs/pull/')
 
       - name: Login to Azure
@@ -220,11 +230,12 @@ jobs:
           fi
           echo "sha_short=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
 
-      # --- develop / PR: full docker build + push ----------------------------
-      - name: Extract metadata (develop/PR)
+      # --- develop / main / PR: full docker build + push ---------------------
+      - name: Extract metadata (develop/main/PR)
         id: meta
         if: >
           github.ref == 'refs/heads/develop' ||
+          github.ref == 'refs/heads/main' ||
           startsWith(github.ref, 'refs/pull/')
         uses: docker/metadata-action@v6
         with:
@@ -233,6 +244,7 @@ jobs:
             type=ref,event=pr,prefix=pr-
             type=raw,value=staging,enable=${{ github.ref == 'refs/heads/develop' }}
             type=raw,value=staging-${{ steps.version.outputs.sha_short }},enable=${{ github.ref == 'refs/heads/develop' }}
+            type=raw,value=production-${{ steps.version.outputs.sha_short }},enable=${{ github.ref == 'refs/heads/main' }}
 
       - name: Download pre-built site artifact
         if: inputs.build_artifact != ''
@@ -241,9 +253,10 @@ jobs:
           name: ${{ inputs.build_artifact }}
           path: public/
 
-      - name: Build and push Docker image (develop/PR)
+      - name: Build and push Docker image (develop/main/PR)
         if: >
           github.ref == 'refs/heads/develop' ||
+          github.ref == 'refs/heads/main' ||
           startsWith(github.ref, 'refs/pull/')
         uses: docker/build-push-action@v7
         with:
@@ -261,16 +274,6 @@ jobs:
             SERVICE_PORT=8080
           cache-from: type=gha
           cache-to: type=gha,mode=max
-
-      # --- main: retag staging-<sha7> as production-<sha7> ------------------
-      - name: Retag staging image as production (main)
-        if: github.ref == 'refs/heads/main'
-        run: |
-          az acr import \
-            --name "${{ env.REGISTRY }}" \
-            --source "${{ env.REGISTRY }}/${{ inputs.image_name }}:staging-${{ steps.version.outputs.sha_short }}" \
-            --image "${{ inputs.image_name }}:production-${{ steps.version.outputs.sha_short }}" \
-            --force
 
       # --- v* tag: retag production-<sha7> as v<semver> + v<maj>.<min> ------
       - name: Retag production image as semver (v* tag)
