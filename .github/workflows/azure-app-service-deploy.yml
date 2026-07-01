@@ -128,7 +128,7 @@ jobs:
     name: Run Tests
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v6
         if: inputs.run_build
@@ -178,7 +178,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       # Node build needed on develop / main / PR. v* tag retag only.
       - uses: actions/setup-node@v6
